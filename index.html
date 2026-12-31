@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>macOS Desktop</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main class="desktop" id="desktop">
+    <div class="wallpaper-glow glow-one"></div>
+    <div class="wallpaper-glow glow-two"></div>
+
+    <header class="menu-bar" aria-label="Menu bar">
+      <nav class="menu-left" aria-label="Application menu">
+        <button class="apple-menu" id="appleMenu" aria-label="Apple menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.05 12.04c-.03-3.15 2.57-4.67 2.69-4.75a5.75 5.75 0 0 0-4.53-2.45c-1.91-.21-3.77 1.14-4.74 1.14-.99 0-2.48-1.12-4.1-1.09a6 6 0 0 0-5.06 3.08c-2.18 3.77-.55 9.33 1.53 12.38 1.04 1.48 2.25 3.14 3.85 3.08 1.56-.06 2.14-1 4.02-1 1.86 0 2.4 1 4.04.97 1.68-.03 2.74-1.49 3.74-2.98a12.33 12.33 0 0 0 1.71-3.48 5.5 5.5 0 0 1-3.15-4.9ZM13.93 2.68A5.53 5.53 0 0 0 15.2-.02a5.68 5.68 0 0 0-3.67 1.88 5.21 5.21 0 0 0-1.29 2.58 4.7 4.7 0 0 0 3.69-1.76Z"/></svg>
+        </button>
+        <button class="menu-app" id="menuApp">Finder</button>
+        <button class="menu-item" data-menu="File">File</button>
+        <button class="menu-item" data-menu="Edit">Edit</button>
+        <button class="menu-item" data-menu="View">View</button>
+        <button class="menu-item" data-menu="Go">Go</button>
+        <button class="menu-item" data-menu="Window">Window</button>
+        <button class="menu-item" data-menu="Help">Help</button>
+      </nav>
+      <div class="menu-right">
+        <button class="menu-status" aria-label="Control Center" id="controlCenterButton">
+          <svg viewBox="0 0 24 24"><path d="M7 8.5A7 7 0 0 1 17 8.5M9.5 12a3.5 3.5 0 0 1 5 0M12 15.5v.01"/><rect x="2" y="4" width="20" height="16" rx="5"/></svg>
+        </button>
+        <button class="menu-status battery" aria-label="Battery" title="Battery 78%">
+          <span class="battery-shell"><span></span></span>
+        </button>
+        <button class="menu-status" aria-label="Wi-Fi" title="Wi-Fi connected">
+          <svg viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6.5 12.5a8 8 0 0 1 11 0M10 16a3.2 3.2 0 0 1 4 0"/><circle cx="12" cy="19" r=".7"/></svg>
+        </button>
+        <button class="menu-clock" id="menuClock" aria-label="Open Notification Center">
+          <span id="clockTime">10:42 AM</span>
+          <span id="clockDate">Thu Dec 31</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="desktop-icons" aria-label="Desktop files">
+      <button class="desktop-file" data-app="Documents">
+        <span class="folder-icon"><span class="folder-tab"></span><span class="folder-face"></span></span>
+        <span>Documents</span>
+      </button>
+      <button class="desktop-file" data-app="Downloads">
+        <span class="folder-icon"><span class="folder-tab"></span><span class="folder-face"></span></span>
+        <span>Downloads</span>
+      </button>
+    </section>
+
+    <aside class="control-center glass" id="controlCenter" aria-hidden="true">
+      <div class="cc-grid">
+        <div class="cc-connections">
+          <button class="cc-row active" data-setting="Wi-Fi"><span class="cc-symbol"><svg viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6.5 12.5a8 8 0 0 1 11 0M10 16a3.2 3.2 0 0 1 4 0"/></svg></span><span><strong>Wi-Fi</strong><small>Studio Network</small></span></button>
+          <button class="cc-row active" data-setting="Bluetooth"><span class="cc-symbol"><svg viewBox="0 0 24 24"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></svg></span><span><strong>Bluetooth</strong><small>On</small></span></button>
+          <button class="cc-row" data-setting="AirDrop"><span class="cc-symbol"><svg viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 15a10 10 0 0 0 14 0"/></svg></span><span><strong>AirDrop</strong><small>Contacts Only</small></span></button>
+        </div>
+        <div class="cc-focus">
+          <button class="cc-large-toggle" data-setting="Focus"><span class="moon">☾</span><strong>Focus</strong><small>Off</small></button>
+          <button class="cc-large-toggle" data-setting="Stage Manager"><span class="stage">▦</span><strong>Stage Manager</strong><small>Off</small></button>
+        </div>
+      </div>
+      <div class="cc-sliders">
+        <div><span>Display</span><input id="brightness" type="range" min="55" max="100" value="82" aria-label="Display brightness"></div>
+        <div><span>Volume</span><input id="volume" type="range" min="0" max="100" value="64" aria-label="Volume"></div>
+      </div>
+    </aside>
+
+    <aside class="notification-center glass" id="notificationCenter" aria-hidden="true">
+      <div class="nc-date" id="ncDate">Thursday, December 31</div>
+      <div class="widgets">
+        <article class="widget weather-widget">
+          <div class="weather-title"><span>San Francisco</span><b>18°</b></div>
+          <svg class="weather-art" viewBox="0 0 180 60"><circle cx="58" cy="28" r="18" fill="#ffd166"/><path d="M63 48h70a16 16 0 0 0 0-32 23 23 0 0 0-44-6A20 20 0 0 0 63 48Z" fill="#f7f8fa"/></svg>
+          <small>Sunny</small>
+        </article>
+        <article class="widget calendar-widget">
+          <span>DECEMBER</span>
+          <strong>31</strong>
+          <small>No upcoming events</small>
+        </article>
+      </div>
+      <h3>Notifications</h3>
+      <div class="notifications" id="notifications">
+        <article class="notification">
+          <span class="notification-icon finder">F</span>
+          <div><strong>Finder</strong><small>Screen Shot Saved</small><p>Screenshot 2026-12-31 at 10.42 AM.png</p></div>
+          <time>now</time>
+        </article>
+        <article class="notification">
+          <span class="notification-icon mail">✉</span>
+          <div><strong>Mail</strong><small>Welcome to macOS</small><p>Make the most of your Mac.</p></div>
+          <time>12m</time>
+        </article>
+      </div>
+    </aside>
+
+    <section class="finder-window" id="finderWindow" aria-label="Finder window" aria-hidden="true">
+      <div class="window-toolbar">
+        <div class="traffic-lights">
+          <button class="traffic close" id="finderClose" aria-label="Close"></button>
+          <button class="traffic minimize" aria-label="Minimize"></button>
+          <button class="traffic maximize" aria-label="Maximize"></button>
+        </div>
+        <div class="finder-nav">
+          <button aria-label="Back">‹</button><button aria-label="Forward">›</button>
+        </div>
+        <strong id="finderTitle">Documents</strong>
+        <div class="finder-actions"><button aria-label="Share">□</button><button aria-label="View options">▦</button></div>
+      </div>
+      <div class="finder-body">
+        <aside class="finder-sidebar">
+          <span>Favorites</span>
+          <button class="selected"><b>⌂</b> AirDrop</button>
+          <button><b>◷</b> Recents</button>
+          <button><b>▣</b> Applications</button>
+          <button><b>▤</b> Desktop</button>
+          <button><b>▱</b> Documents</button>
+          <button><b>↓</b> Downloads</button>
+          <span>Locations</span>
+          <button><b>◉</b> Macintosh HD</button>
+        </aside>
+        <div class="finder-content">
+          <div class="finder-grid">
+            <button class="finder-item"><span class="folder-icon"><span class="folder-tab"></span><span class="folder-face"></span></span><span>Projects</span></button>
+            <button class="finder-item"><span class="folder-icon"><span class="folder-tab"></span><span class="folder-face"></span></span><span>Presentations</span></button>
+            <button class="finder-item"><span class="folder-icon"><span class="folder-tab"></span><span class="folder-face"></span></span><span>References</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="launchpad" id="launchpad" aria-hidden="true">
+      <input type="search" id="launchpadSearch" placeholder="Search" aria-label="Search apps">
+      <div class="launchpad-grid" id="launchpadGrid"></div>
+    </section>
+
+    <nav class="dock" aria-label="Dock">
+      <button class="dock-app" data-app="Finder" aria-label="Finder"><span class="app-icon finder-app"><span class="finder-face"><i></i><b></b></span></span><span class="dock-tip">Finder</span></button>
+      <button class="dock-app" data-app="Launchpad" aria-label="Launchpad"><span class="app-icon launchpad-app"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="dock-tip">Launchpad</span></button>
+      <button class="dock-app" data-app="Safari" aria-label="Safari"><span class="app-icon safari-app"><span>●</span></span><span class="dock-tip">Safari</span></button>
+      <button class="dock-app" data-app="Messages" aria-label="Messages"><span class="app-icon messages-app"><span>•••</span></span><span class="dock-tip">Messages</span></button>
+      <button class="dock-app" data-app="Mail" aria-label="Mail"><span class="app-icon mail-app"><span>✉</span></span><span class="dock-tip">Mail</span></button>
+      <button class="dock-app" data-app="Photos" aria-label="Photos"><span class="app-icon photos-app"><i></i><i></i><i></i><i></i></span><span class="dock-tip">Photos</span></button>
+      <button class="dock-app" data-app="FaceTime" aria-label="FaceTime"><span class="app-icon facetime-app"><span>▶</span></span><span class="dock-tip">FaceTime</span></button>
+      <button class="dock-app" data-app="Calendar" aria-label="Calendar"><span class="app-icon calendar-app"><b id="dockDay">31</b></span><span class="dock-tip">Calendar</span></button>
+      <button class="dock-app" data-app="Notes" aria-label="Notes"><span class="app-icon notes-app"><i></i><i></i><i></i></span><span class="dock-tip">Notes</span></button>
+      <button class="dock-app" data-app="System Settings" aria-label="System Settings"><span class="app-icon settings-app"><i></i></span><span class="dock-tip">System Settings</span></button>
+      <span class="dock-divider"></span>
+      <button class="dock-app" data-app="Downloads" aria-label="Downloads"><span class="app-icon downloads-app"><span>↓</span></span><span class="dock-tip">Downloads</span></button>
+      <button class="dock-app" data-app="Trash" aria-label="Trash"><span class="app-icon trash-app"><span></span></span><span class="dock-tip">Trash</span></button>
+    </nav>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>

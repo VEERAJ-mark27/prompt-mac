@@ -1,5 +1,15 @@
 # prompt-mac
 
+## macOS Desktop Preview
+
+This repository includes a static, interactive macOS-inspired desktop preview:
+
+```console
+python3 -m http.server 4174
+```
+
+Then open `http://localhost:4174`.
+
 **Turn a fresh Mac into a modern, agent-first development powerhouse with a single command.**
 
 ```console
