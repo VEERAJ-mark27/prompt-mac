@@ -10,8 +10,74 @@ const types = {
   ".js":"text/javascript; charset=utf-8"
 };
 
+async function readJson(request) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", chunk => body += chunk);
+    request.on("end", () => {
+      try { resolve(JSON.parse(body || "{}")); }
+      catch { reject(new Error("Invalid JSON")); }
+    });
+    request.on("error", reject);
+  });
+}
+
 http.createServer((request, response) => {
   const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
+  if (pathname === "/api/chat" && request.method === "POST") {
+    readJson(request).then(async payload => {
+      const apiKey = process.env.OPENAI_API_KEY;
+      if (!apiKey) {
+        response.writeHead(503, {"Content-Type":"application/json"});
+        response.end(JSON.stringify({error:"Live AI unavailable",message:"Set OPENAI_API_KEY on the server."}));
+        return;
+      }
+      const model = payload.model || process.env.OPENAI_MODEL || "gpt-4.1-mini";
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      try {
+        let lastError;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const upstream = await fetch("https://api.openai.com/v1/responses", {
+              method:"POST",
+              headers:{
+                "Authorization":`Bearer ${apiKey}`,
+                "Content-Type":"application/json"
+              },
+              body:JSON.stringify({
+                model,
+                input: (payload.messages || []).map(message => ({
+                  role: message.role === "assistant" ? "assistant" : "user",
+                  content: [{type:"input_text", text:message.content}]
+                }))
+              }),
+              signal:controller.signal
+            });
+            const data = await upstream.json();
+            if (!upstream.ok) throw new Error(data.error?.message || `Provider returned ${upstream.status}`);
+            const reply = data.output_text || data.output?.map(item => item.content?.map(part => part.text).join("") ).filter(Boolean).join("\n") || "No response was returned.";
+            response.writeHead(200, {"Content-Type":"application/json"});
+            response.end(JSON.stringify({reply, model}));
+            return;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        throw lastError;
+      } catch (error) {
+        response.writeHead(502, {"Content-Type":"application/json"});
+        response.end(JSON.stringify({error:"AI request failed",message:error.name === "AbortError" ? "The AI request timed out." : "Could not reach the configured AI provider."}));
+      } finally {
+        clearTimeout(timeout);
+      }
+    }).catch(error => {
+      response.writeHead(400, {"Content-Type":"application/json"});
+      response.end(JSON.stringify({error:error.message}));
+    });
+    return;
+  }
   const requested = pathname === "/" ? "/index.html" : pathname;
   const file = path.resolve(root, `.${requested}`);
   if (!file.startsWith(root)) {

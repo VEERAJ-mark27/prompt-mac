@@ -33,3 +33,14 @@ test("window manager provides core window controls", () => {
     assert.match(js, new RegExp(behavior));
   }
 });
+
+test("JARVIS assistant exposes voice and island controls", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  const js = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(html, /id="dynamicIsland"/);
+  assert.match(html, /id="islandMic"/);
+  assert.match(js, /SpeechRecognition/);
+  assert.match(js, /speechSynthesis/);
+  assert.match(js, /nexusTools/);
+  assert.match(js, /executeToolRequest/);
+});

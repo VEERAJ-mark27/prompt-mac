@@ -21,6 +21,33 @@ wallpaper and appearance settings, notification and control centers, Launchpad, 
 menus, and a demo NEXUS AI assistant. AI integrations stay client-optional and never store API keys;
 configure a secure server-backed provider endpoint in System Settings if live AI is available.
 
+## JARVIS Assistant
+
+The browser implementation includes a Dynamic Island, Web Speech microphone input, speech
+synthesis output, context-aware chat history, controlled action tools, quick actions, provider
+connection status, loading/error states, and keyboard and pointer controls.
+
+Run with the secure local AI proxy:
+
+```console
+set OPENAI_API_KEY=your_server_side_key
+npm start
+```
+
+On macOS/Linux:
+
+```console
+OPENAI_API_KEY=your_server_side_key npm start
+```
+
+Open `http://127.0.0.1:4174`. Never put the API key in `app.js`, HTML, public environment files,
+GitHub Pages configuration, or browser storage.
+
+GitHub Pages hosts the browser UI only. It cannot execute `server.js` or provide an API key, so
+live AI must run behind a separate HTTPS server or edge function. Android overlay, Activity,
+and system-service APIs are not available in this repository; the browser equivalent is implemented
+without attempting to bypass Android security restrictions.
+
 **Turn a fresh Mac into a modern, agent-first development powerhouse with a single command.**
 
 ```console

@@ -394,6 +394,8 @@ function openSettings() {
   const win = createWindow("System Settings");
   const body = win.querySelector(".nexus-window-body");
   const prefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
+  const aiModel = storage.get("nexus.aiModel", "gpt-4.1-mini");
+  const voiceOutput = storage.get("nexus.voiceOutput", true);
   body.innerHTML = `
     <div class="settings-view">
       <aside class="settings-sidebar">
@@ -419,11 +421,25 @@ function openSettings() {
           </select>
         </div>
         <div class="setting-card">
-          <strong style="font-size:12px">AI Provider Endpoint</strong>
-          <input id="aiEndpoint" class="settings-input" type="url" style="width:100%;margin-top:8px"
-            placeholder="https://your-secure-provider.example/api/chat"
-            value="${escapeHTML(storage.get("nexus.aiEndpoint",""))}">
-          <small style="display:block;margin-top:7px;color:#777d87">Optional. Keep API keys on the server; this setting stores only the endpoint URL.</small>
+          <strong style="font-size:12px">AI Provider</strong>
+          <div style="display:flex;gap:8px;margin-top:8px">
+            <select id="aiProvider" class="settings-input">
+              <option value="openai" selected>OpenAI Responses API</option>
+            </select>
+            <input id="aiModel" class="settings-input" value="${escapeHTML(aiModel)}" aria-label="AI model">
+          </div>
+          <input id="aiEndpoint" class="settings-input" type="text" style="width:100%;margin-top:8px"
+            placeholder="/api/chat"
+            value="${escapeHTML(storage.get("nexus.aiEndpoint","/api/chat"))}">
+          <small style="display:block;margin-top:7px;color:#777d87">API keys are never entered or stored in the browser. Set OPENAI_API_KEY on the server for local or hosted backend use.</small>
+          <button class="app-button" id="testAIConnection" style="margin-top:9px">Test Connection</button>
+          <span class="connection-pill" id="settingsConnection" style="margin-left:8px">Not tested</span>
+        </div>
+        <div class="setting-card">
+          <strong style="font-size:12px">Voice</strong>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:11px">
+            <input id="voiceOutputToggle" type="checkbox" ${voiceOutput?"checked":""}> Speak assistant responses
+          </label>
         </div>
         <div class="setting-card">
           <button class="app-button" id="resetSettings">Reset All Settings</button>
@@ -439,9 +455,39 @@ function openSettings() {
   body.querySelector("#aiEndpoint").addEventListener("change", event => {
     storage.set("nexus.aiEndpoint", event.target.value.trim());
   });
+  body.querySelector("#aiModel").addEventListener("change", event => {
+    storage.set("nexus.aiModel", event.target.value.trim() || "gpt-4.1-mini");
+  });
+  body.querySelector("#voiceOutputToggle").addEventListener("change", event => {
+    storage.set("nexus.voiceOutput", event.target.checked);
+  });
+  body.querySelector("#testAIConnection").addEventListener("click", async event => {
+    const status = body.querySelector("#settingsConnection");
+    status.textContent = "Testing";
+    status.className = "connection-pill";
+    const endpoint = body.querySelector("#aiEndpoint").value.trim();
+    try {
+      const response = await fetch(endpoint, {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({messages:[{role:"user",content:"Reply with exactly: NEXUS connection successful"}],model:body.querySelector("#aiModel").value.trim() || "gpt-4.1-mini"})
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      await response.json();
+      status.textContent = "Connected";
+      status.className = "connection-pill online";
+      setIslandState("success", "AI connected");
+    } catch (error) {
+      status.textContent = "Unavailable";
+      status.className = "connection-pill offline";
+      setIslandState("error", "AI unavailable");
+    }
+  });
   body.querySelector("#resetSettings").addEventListener("click", () => {
     localStorage.removeItem("nexus.settings");
     localStorage.removeItem("nexus.aiEndpoint");
+    localStorage.removeItem("nexus.aiModel");
+    localStorage.removeItem("nexus.voiceOutput");
     applyWallpaper("sunset");
     applyTheme("light");
     body.querySelector("#aiEndpoint").value = "";
@@ -468,11 +514,226 @@ function applyTheme(theme) {
   storage.set("nexus.settings", prefs);
 }
 
+const island = document.getElementById("dynamicIsland");
+const islandStatus = document.getElementById("islandStatus");
+const islandMic = document.getElementById("islandMic");
+let recognition = null;
+let listening = false;
+
+function setIslandState(state, text) {
+  island.classList.remove("listening","processing","speaking","error");
+  if (["listening","processing","speaking","error"].includes(state)) island.classList.add(state);
+  if (text) islandStatus.textContent = text;
+  islandMic?.classList.toggle("listening", state === "listening");
+  if (state === "success") islandStatus.textContent = text || "JARVIS ready";
+}
+
+function toggleIsland(forceOpen) {
+  const open = typeof forceOpen === "boolean" ? forceOpen : !island.classList.contains("expanded");
+  island.classList.toggle("expanded", open);
+  island.setAttribute("aria-expanded", String(open));
+  island.setAttribute("aria-label", open ? "Collapse JARVIS" : "Expand JARVIS");
+  if (!open) setIslandState("success", "JARVIS ready");
+}
+
+island.addEventListener("click", event => {
+  if (event.target.closest("button")) return;
+  toggleIsland();
+});
+island.addEventListener("keydown", event => {
+  if ((event.key === "Enter" || event.key === " ") && event.target === island) {
+    event.preventDefault();
+    toggleIsland();
+  }
+});
+document.getElementById("islandClose").addEventListener("click", event => {
+  event.stopPropagation();
+  stopVoiceInput();
+  toggleIsland(false);
+});
+
+function speakText(text) {
+  if (!("speechSynthesis" in window) || !storage.get("nexus.voiceOutput", true)) {
+    setIslandState("error", "Voice output unavailable");
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.rate = 1;
+  utterance.pitch = 1;
+  utterance.onstart = () => setIslandState("speaking", "Speaking...");
+  utterance.onend = () => setIslandState("success", "JARVIS ready");
+  utterance.onerror = () => setIslandState("error", "Voice output stopped");
+  window.speechSynthesis.speak(utterance);
+}
+
+function stopVoiceInput() {
+  listening = false;
+  if (recognition) {
+    try { recognition.stop(); } catch {}
+  }
+  islandMic?.classList.remove("listening");
+  if (!island.classList.contains("speaking")) setIslandState("success", "JARVIS ready");
+}
+
+function startVoiceInput(onResult) {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    setIslandState("error", "Speech recognition unavailable");
+    alert("Voice input is unavailable in this browser. Use the text chat or a browser with Web Speech API support.");
+    return;
+  }
+  if (listening) {
+    stopVoiceInput();
+    return;
+  }
+  try {
+    recognition = new SpeechRecognition();
+    recognition.lang = storage.get("nexus.voiceLanguage", "en-US");
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.onstart = () => {
+      listening = true;
+      toggleIsland(true);
+      setIslandState("listening", "Listening...");
+    };
+    recognition.onresult = event => {
+      let transcript = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+      }
+      setIslandState("listening", transcript || "Listening...");
+      if (event.results[event.results.length - 1].isFinal) {
+        listening = false;
+        setIslandState("processing", "Processing...");
+        onResult(transcript.trim());
+      }
+    };
+    recognition.onerror = event => {
+      listening = false;
+      setIslandState("error", event.error === "not-allowed" ? "Microphone permission denied" : `Voice error: ${event.error}`);
+    };
+    recognition.onend = () => {
+      if (listening) listening = false;
+      islandMic?.classList.remove("listening");
+    };
+    recognition.start();
+  } catch (error) {
+    setIslandState("error", "Could not start microphone");
+  }
+}
+
+islandMic.addEventListener("click", event => {
+  event.stopPropagation();
+  startVoiceInput(text => {
+    openAssistant();
+    setTimeout(() => {
+      const win = windows.get("NEXUS AI");
+      if (!win) return;
+      const input = win.querySelector("#assistantInput");
+      const form = win.querySelector("#assistantForm");
+      if (input && form) {
+        input.value = text;
+        form.requestSubmit();
+      }
+    }, 80);
+  });
+});
+
+async function checkAIConnection(status) {
+  if (!status) return;
+  const endpoint = storage.get("nexus.aiEndpoint", "/api/chat");
+  status.className = "connection-pill";
+  status.textContent = "Checking";
+  try {
+    const response = await fetch(endpoint, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({messages:[{role:"user",content:"NEXUS connection test"}],model:storage.get("nexus.aiModel","gpt-4.1-mini")})
+    });
+    if (response.status === 503) throw new Error("No server API key");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    status.className = "connection-pill online";
+    status.textContent = "AI connected";
+  } catch {
+    status.className = "connection-pill offline";
+    status.textContent = "Demo mode";
+  }
+}
+
+const nexusTools = {
+  open_app: ({name}) => {
+    if (!name) throw new Error("Application name is required.");
+    openApp(name);
+    return `Opened ${name}.`;
+  },
+  open_settings: () => {
+    openSettings();
+    return "Opened System Settings.";
+  },
+  open_notes: () => {
+    openNotes();
+    return "Opened Notes.";
+  },
+  open_terminal: () => {
+    openTerminal();
+    return "Opened Terminal.";
+  },
+  open_finder: () => {
+    const win = createWindow("Finder");
+    renderFileApp(win);
+    return "Opened Finder.";
+  },
+  calculate: ({expression}) => {
+    if (!/^[0-9+\-*/().\s]+$/.test(expression || "")) throw new Error("Only basic numeric calculations are allowed.");
+    const result = Function(`"use strict"; return (${expression})`)();
+    if (!Number.isFinite(result)) throw new Error("The calculation did not produce a finite result.");
+    return `${expression} = ${result}`;
+  },
+  time: () => new Date().toLocaleString(),
+  open_website: ({url}) => {
+    if (!/^https?:\/\//i.test(url || "")) throw new Error("Only an explicit http or https URL is allowed.");
+    if (!confirm(`Open ${url} in a new browser tab?`)) return "The request was cancelled.";
+    window.open(url, "_blank", "noopener,noreferrer");
+    return `Opened ${url}.`;
+  }
+};
+
+function executeToolRequest(text) {
+  const lower = text.toLowerCase();
+  if (/\b(open|show)\b.*\b(settings|preferences)\b/.test(lower)) return nexusTools.open_settings();
+  if (/\b(open|show)\b.*\b(notes)\b/.test(lower)) return nexusTools.open_notes();
+  if (/\b(open|show)\b.*\b(terminal|shell)\b/.test(lower)) return nexusTools.open_terminal();
+  if (/\b(open|show)\b.*\b(finder|files)\b/.test(lower)) return nexusTools.open_finder();
+  if (/\b(open|launch)\b.*\b(safari|messages|mail|photos|calendar)\b/.test(lower)) {
+    const name = ["Safari","Messages","Mail","Photos","Calendar"].find(app => lower.includes(app.toLowerCase()));
+    return nexusTools.open_app({name});
+  }
+  if (/^(what is|calculate|compute)\b/i.test(text)) {
+    const expression = text.replace(/^(what is|calculate|compute)\s*/i,"").replace(/[=?]/g,"").trim();
+    return nexusTools.calculate({expression});
+  }
+  if (/\b(time|date)\b.*(now|today|current)\b|\bwhat time\b|\bwhat date\b/.test(lower)) return nexusTools.time();
+  const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+  if (/\b(open|visit)\b/.test(lower) && urlMatch) return nexusTools.open_website({url:urlMatch[0]});
+  return null;
+}
+
 function openAssistant() {
   const win = createWindow("NEXUS AI");
   const body = win.querySelector(".nexus-window-body");
   body.innerHTML = `
     <div class="assistant-view">
+      <div class="assistant-toolbar">
+        <button class="quick-action" data-quick="What time is it?">Time</button>
+        <button class="quick-action" data-quick="Open Settings">Settings</button>
+        <button class="quick-action" data-quick="Open Notes">Notes</button>
+        <button class="quick-action" data-quick="Open Terminal">Terminal</button>
+        <button class="quick-action" id="voiceInputButton">Mic</button>
+        <button class="quick-action" id="voiceOutputButton">Speak</button>
+        <span class="connection-pill" id="connectionStatus">Checking</span>
+      </div>
       <div class="assistant-messages" id="assistantMessages"></div>
       <form class="assistant-composer" id="assistantForm">
         <button class="app-button" type="button" id="newConversation">New</button>
@@ -494,6 +755,19 @@ function openAssistant() {
     storage.set("nexus.assistant", assistantMessages);
     render();
   });
+  body.querySelectorAll("[data-quick]").forEach(button => button.addEventListener("click", () => {
+    body.querySelector("#assistantInput").value = button.dataset.quick;
+    body.querySelector("#assistantForm").requestSubmit();
+  }));
+  body.querySelector("#voiceInputButton").addEventListener("click", () => startVoiceInput(text => {
+    body.querySelector("#assistantInput").value = text;
+    body.querySelector("#assistantForm").requestSubmit();
+  }));
+  body.querySelector("#voiceOutputButton").addEventListener("click", () => {
+    const last = [...assistantMessages].reverse().find(message => message.role === "assistant");
+    speakText(last?.content || "No assistant response is available.");
+  });
+  checkAIConnection(body.querySelector("#connectionStatus"));
   body.querySelector("#assistantForm").addEventListener("submit", async event => {
     event.preventDefault();
     const input = body.querySelector("#assistantInput");
@@ -503,20 +777,40 @@ function openAssistant() {
     assistantMessages.push({role:"user", content:text});
     render();
 
-    const endpoint = storage.get("nexus.aiEndpoint", "");
+    let toolResult = null;
+    try { toolResult = executeToolRequest(text); }
+    catch (error) { toolResult = `Action was not executed: ${error.message}`; }
+    if (toolResult) {
+      assistantMessages.push({role:"assistant", content:toolResult});
+      storage.set("nexus.assistant", assistantMessages);
+      setIslandState("success", toolResult);
+      render();
+      return;
+    }
+
+    setIslandState("processing", "Thinking...");
+    const endpoint = storage.get("nexus.aiEndpoint", "/api/chat");
     let reply;
     if (endpoint) {
       try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 30000);
+        const model = storage.get("nexus.aiModel", "gpt-4.1-mini");
         const response = await fetch(endpoint, {
           method:"POST",
           headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({messages:assistantMessages})
+          body:JSON.stringify({messages:assistantMessages, model}),
+          signal:controller.signal
         });
+        clearTimeout(timeout);
         if (!response.ok) throw new Error(`Provider returned ${response.status}`);
         const data = await response.json();
         reply = data.reply || data.message || "The provider returned no message.";
       } catch (error) {
-        reply = `Live AI request failed: ${error.message}`;
+        reply = error.name === "AbortError"
+          ? "Live AI request timed out. Please try again."
+          : `Live AI request failed: ${error.message}`;
+        setIslandState("error", "AI request failed");
       }
     } else {
       await new Promise(resolve => setTimeout(resolve, 450));
@@ -524,6 +818,8 @@ function openAssistant() {
     }
     assistantMessages.push({role:"assistant", content:reply});
     storage.set("nexus.assistant", assistantMessages);
+    setIslandState(reply.startsWith("Live AI") ? "error" : "success", "JARVIS ready");
+    if (storage.get("nexus.voiceOutput", true)) speakText(reply);
     render();
   });
   body.querySelector("#assistantInput").focus();
