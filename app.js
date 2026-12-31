@@ -14,6 +14,21 @@ const storage = {
   }
 };
 
+const sessionStorageSafe = {
+  get(key, fallback = "") {
+    try { return sessionStorage.getItem(key) || fallback; }
+    catch { return fallback; }
+  },
+  set(key, value) {
+    try { sessionStorage.setItem(key, value); }
+    catch {}
+  },
+  remove(key) {
+    try { sessionStorage.removeItem(key); }
+    catch {}
+  }
+};
+
 const fsDefault = {
   id: "root", name: "Macintosh HD", type: "folder",
   children: [
@@ -428,10 +443,17 @@ function openSettings() {
             </select>
             <input id="aiModel" class="settings-input" value="${escapeHTML(aiModel)}" aria-label="AI model">
           </div>
+           <div class="api-key-row">
+             <input id="aiApiKey" class="settings-input" type="password" autocomplete="off"
+               placeholder="${sessionStorageSafe.get("nexus.apiKey") ? "API key saved for this browser session" : "Enter OpenAI API key"}"
+               aria-label="OpenAI API key">
+             <button class="app-button" id="toggleApiKey" type="button">Show</button>
+             <button class="app-button" id="clearApiKey" type="button">Clear</button>
+           </div>
+           <small class="api-key-warning">Session-only personal mode: the key is kept in browser memory for this tab/session and sent directly to OpenAI. Revoke it when sharing the device. A server proxy is safer.</small>
           <input id="aiEndpoint" class="settings-input" type="text" style="width:100%;margin-top:8px"
             placeholder="/api/chat"
             value="${escapeHTML(storage.get("nexus.aiEndpoint","/api/chat"))}">
-          <small style="display:block;margin-top:7px;color:#777d87">API keys are never entered or stored in the browser. Set OPENAI_API_KEY on the server for local or hosted backend use.</small>
           <button class="app-button" id="testAIConnection" style="margin-top:9px">Test Connection</button>
           <span class="connection-pill" id="settingsConnection" style="margin-left:8px">Not tested</span>
         </div>
@@ -458,6 +480,29 @@ function openSettings() {
   body.querySelector("#aiModel").addEventListener("change", event => {
     storage.set("nexus.aiModel", event.target.value.trim() || "gpt-4.1-mini");
   });
+  body.querySelector("#aiApiKey").addEventListener("change", event => {
+    const key = event.target.value.trim();
+    if (key) {
+      sessionStorageSafe.set("nexus.apiKey", key);
+      event.target.value = "";
+      event.target.placeholder = "API key saved for this browser session";
+      setIslandState("success", "API key saved");
+    }
+  });
+  body.querySelector("#toggleApiKey").addEventListener("click", event => {
+    const input = body.querySelector("#aiApiKey");
+    const showing = input.type === "text";
+    input.type = showing ? "password" : "text";
+    event.target.textContent = showing ? "Show" : "Hide";
+  });
+  body.querySelector("#clearApiKey").addEventListener("click", () => {
+    sessionStorageSafe.remove("nexus.apiKey");
+    const input = body.querySelector("#aiApiKey");
+    input.value = "";
+    input.type = "password";
+    input.placeholder = "Enter OpenAI API key";
+    setIslandState("success", "API key cleared");
+  });
   body.querySelector("#voiceOutputToggle").addEventListener("change", event => {
     storage.set("nexus.voiceOutput", event.target.checked);
   });
@@ -467,13 +512,19 @@ function openSettings() {
     status.className = "connection-pill";
     const endpoint = body.querySelector("#aiEndpoint").value.trim();
     try {
-      const response = await fetch(endpoint, {
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({messages:[{role:"user",content:"Reply with exactly: NEXUS connection successful"}],model:body.querySelector("#aiModel").value.trim() || "gpt-4.1-mini"})
-      });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      await response.json();
+      const model = body.querySelector("#aiModel").value.trim() || "gpt-4.1-mini";
+      const key = sessionStorageSafe.get("nexus.apiKey");
+      if (key) {
+        await requestOpenAI([{role:"user",content:"Reply with exactly: NEXUS connection successful"}], model, {timeoutMs:30000});
+      } else {
+        const response = await fetch(endpoint, {
+          method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({messages:[{role:"user",content:"Reply with exactly: NEXUS connection successful"}],model})
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        await response.json();
+      }
       status.textContent = "Connected";
       status.className = "connection-pill online";
       setIslandState("success", "AI connected");
@@ -488,6 +539,7 @@ function openSettings() {
     localStorage.removeItem("nexus.aiEndpoint");
     localStorage.removeItem("nexus.aiModel");
     localStorage.removeItem("nexus.voiceOutput");
+    sessionStorageSafe.remove("nexus.apiKey");
     applyWallpaper("sunset");
     applyTheme("light");
     body.querySelector("#aiEndpoint").value = "";
@@ -512,6 +564,39 @@ function applyTheme(theme) {
   const prefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
   prefs.theme = theme;
   storage.set("nexus.settings", prefs);
+}
+
+async function requestOpenAI(messages, model, options = {}) {
+  const apiKey = sessionStorageSafe.get("nexus.apiKey");
+  if (!apiKey) return null;
+  const controller = options.controller || new AbortController();
+  const timeout = options.timeoutMs ? setTimeout(() => controller.abort(), options.timeoutMs) : null;
+  try {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method:"POST",
+      headers:{
+        "Authorization":`Bearer ${apiKey}`,
+        "Content-Type":"application/json"
+      },
+      body:JSON.stringify({
+        model,
+        input: messages.map(message => ({
+          role: message.role === "assistant" ? "assistant" : "user",
+          content: [{type:"input_text", text:message.content}]
+        }))
+      }),
+      signal:controller.signal
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error?.message || `Provider returned ${response.status}`);
+    }
+    return data.output_text || data.output?.map(item =>
+      item.content?.map(part => part.text).join("")
+    ).filter(Boolean).join("\n") || "No response was returned.";
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
 }
 
 const island = document.getElementById("dynamicIsland");
@@ -647,6 +732,13 @@ async function checkAIConnection(status) {
   status.className = "connection-pill";
   status.textContent = "Checking";
   try {
+    const apiKey = sessionStorageSafe.get("nexus.apiKey");
+    if (apiKey) {
+      await requestOpenAI([{role:"user",content:"NEXUS connection test"}], storage.get("nexus.aiModel","gpt-4.1-mini"), {timeoutMs:30000});
+      status.className = "connection-pill online";
+      status.textContent = "Session key connected";
+      return;
+    }
     const response = await fetch(endpoint, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
@@ -791,7 +883,18 @@ function openAssistant() {
     setIslandState("processing", "Thinking...");
     const endpoint = storage.get("nexus.aiEndpoint", "/api/chat");
     let reply;
-    if (endpoint) {
+    const sessionKey = sessionStorageSafe.get("nexus.apiKey");
+    if (sessionKey) {
+      try {
+        const model = storage.get("nexus.aiModel", "gpt-4.1-mini");
+        reply = await requestOpenAI(assistantMessages, model, {timeoutMs:30000});
+      } catch (error) {
+        reply = error.name === "AbortError"
+          ? "Live AI request timed out. Please try again."
+          : `Live AI request failed: ${error.message}`;
+        setIslandState("error", "AI request failed");
+      }
+    } else if (endpoint) {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 30000);

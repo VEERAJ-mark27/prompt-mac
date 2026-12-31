@@ -43,4 +43,7 @@ test("JARVIS assistant exposes voice and island controls", () => {
   assert.match(js, /speechSynthesis/);
   assert.match(js, /nexusTools/);
   assert.match(js, /executeToolRequest/);
+  assert.match(js, /id="aiApiKey"/);
+  assert.match(js, /nexus\.apiKey/);
+  assert.match(js, /api\.openai\.com\/v1\/responses/);
 });

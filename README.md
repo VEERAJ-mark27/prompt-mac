@@ -41,11 +41,18 @@ OPENAI_API_KEY=your_server_side_key npm start
 ```
 
 Open `http://127.0.0.1:4174`. Never put the API key in `app.js`, HTML, public environment files,
-GitHub Pages configuration, or browser storage.
+or committed configuration.
 
-GitHub Pages hosts the browser UI only. It cannot execute `server.js` or provide an API key, so
-live AI must run behind a separate HTTPS server or edge function. Android overlay, Activity,
-and system-service APIs are not available in this repository; the browser equivalent is implemented
+System Settings also provides a personal session-only API-key option. The key is kept in
+`sessionStorage` and sent directly to OpenAI from the browser, so it is not persisted beyond the
+browser session. This mode exposes the key to browser/network tooling and is less secure than the
+server proxy. Use it only for a personal local prototype, revoke keys after use, and prefer the
+server proxy for any shared or production deployment.
+
+GitHub Pages hosts the browser UI only. It cannot execute `server.js` or provide a server-side API
+key. Personal session-only key mode calls OpenAI directly from the browser. For shared or production
+use, run behind a separate HTTPS server or edge function. Android overlay, Activity, and
+system-service APIs are not available in this repository; the browser equivalent is implemented
 without attempting to bypass Android security restrictions.
 
 **Turn a fresh Mac into a modern, agent-first development powerhouse with a single command.**
