@@ -15,17 +15,25 @@ const storage = {
 };
 
 const sessionStorageSafe = {
+  volatileKey: "",
   get(key, fallback = "") {
-    try { return sessionStorage.getItem(key) || fallback; }
-    catch { return fallback; }
+    try { return sessionStorage.getItem(key) || (key === "nexus.apiKey" ? this.volatileKey : "") || fallback; }
+    catch { return (key === "nexus.apiKey" ? this.volatileKey : "") || fallback; }
   },
   set(key, value) {
-    try { sessionStorage.setItem(key, value); }
-    catch {}
+    if (key === "nexus.apiKey") this.volatileKey = value;
+    try {
+      sessionStorage.setItem(key, value);
+      return true;
+    } catch {
+      return false;
+    }
   },
   remove(key) {
+    if (key === "nexus.apiKey") this.volatileKey = "";
     try { sessionStorage.removeItem(key); }
-    catch {}
+    catch { return false; }
+    return true;
   }
 };
 
@@ -410,7 +418,13 @@ function openSettings() {
   const body = win.querySelector(".nexus-window-body");
   const prefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
   const aiProvider = storage.get("nexus.aiProvider", "openai");
-  const aiModel = storage.get("nexus.aiModel", aiProvider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
+  const modelOptions = aiProvider === "gemini"
+    ? ["gemini-2.5-flash","gemini-2.5-pro","gemini-2.0-flash"]
+    : ["gpt-4.1-mini","gpt-4.1","gpt-4o-mini"];
+  const savedModel = storage.get("nexus.aiModel", modelOptions[0]);
+  const aiModel = modelOptions.includes(savedModel) ? savedModel : modelOptions[0];
+  const hasSavedApiKey = Boolean(sessionStorageSafe.get("nexus.apiKey"));
+  const providerLabel = aiProvider === "gemini" ? "Gemini API key" : "OpenAI API key";
   const voiceOutput = storage.get("nexus.voiceOutput", true);
   body.innerHTML = `
     <div class="settings-view">
@@ -443,22 +457,24 @@ function openSettings() {
               <option value="openai" ${aiProvider==="openai"?"selected":""}>OpenAI Responses API</option>
               <option value="gemini" ${aiProvider==="gemini"?"selected":""}>Gemini API</option>
             </select>
-            <input id="aiModel" class="settings-input" value="${escapeHTML(aiModel)}" aria-label="AI model">
+            <select id="aiModel" class="settings-input" aria-label="AI model">
+              ${modelOptions.map(model => `<option value="${model}" ${aiModel===model?"selected":""}>${model}</option>`).join("")}
+            </select>
           </div>
            <div class="api-key-row">
              <input id="aiApiKey" class="settings-input" type="password" autocomplete="off"
-               placeholder="${sessionStorageSafe.get("nexus.apiKey") ? "API key saved for this browser session" : "Enter provider API key"}"
-               aria-label="Provider API key">
+               placeholder="${hasSavedApiKey ? `${providerLabel} saved for this tab` : `Enter ${providerLabel}`}"
+               aria-label="${providerLabel}">
              <button class="app-button" id="toggleApiKey" type="button">Show</button>
              <button class="app-button" id="saveApiKey" type="button">Save</button>
              <button class="app-button" id="clearApiKey" type="button">Clear</button>
            </div>
-           <small class="api-key-warning">Session-only personal mode: the key is kept for this browser session and sent directly to the selected provider. Revoke it when sharing the device. A server proxy is safer.</small>
+           <small class="api-key-warning">Enter your provider key here, then press Save or Test Connection. It stays masked and is held for this tab session only. A server proxy is safer.</small>
           <input id="aiEndpoint" class="settings-input" type="text" style="width:100%;margin-top:8px"
             placeholder="/api/chat"
             value="${escapeHTML(storage.get("nexus.aiEndpoint","/api/chat"))}">
           <button class="app-button" id="testAIConnection" style="margin-top:9px">Test Connection</button>
-          <span class="connection-pill" id="settingsConnection" style="margin-left:8px">Not tested</span>
+          <span class="connection-pill" id="settingsConnection" style="margin-left:8px">${hasSavedApiKey ? "Key saved — test connection" : "No key saved"}</span>
         </div>
         <div class="setting-card">
           <strong style="font-size:12px">Voice</strong>
@@ -484,31 +500,15 @@ function openSettings() {
     const provider = event.target.value;
     storage.set("nexus.aiProvider", provider);
     const modelInput = body.querySelector("#aiModel");
-    if (provider === "gemini") {
-      if (!modelInput.value || modelInput.value.startsWith("gpt-")) modelInput.value = "gemini-2.5-flash";
-    } else if (!modelInput.value || modelInput.value.startsWith("gemini-")) {
-      modelInput.value = "gpt-4.1-mini";
-    }
+    const models = provider === "gemini"
+      ? ["gemini-2.5-flash","gemini-2.5-pro","gemini-2.0-flash"]
+      : ["gpt-4.1-mini","gpt-4.1","gpt-4o-mini"];
+    modelInput.replaceChildren(...models.map(model => new Option(model, model)));
+    modelInput.value = models[0];
     storage.set("nexus.aiModel", modelInput.value);
   });
   body.querySelector("#aiModel").addEventListener("change", event => {
     storage.set("nexus.aiModel", event.target.value.trim() || "gpt-4.1-mini");
-  });
-  body.querySelector("#aiApiKey").addEventListener("change", event => {
-    const key = event.target.value.trim();
-    if (key) {
-      sessionStorageSafe.set("nexus.apiKey", key);
-      event.target.value = "";
-      event.target.placeholder = "API key saved for this browser session";
-      const status = body.querySelector("#settingsConnection");
-      status.textContent = "Saved — test connection";
-      status.className = "connection-pill";
-      setIslandState("success", "API key saved");
-    }
-  });
-  body.querySelector("#aiApiKey").addEventListener("input", event => {
-    const key = event.target.value.trim();
-    if (key) sessionStorageSafe.set("nexus.apiKey", key);
   });
   body.querySelector("#toggleApiKey").addEventListener("click", event => {
     const input = body.querySelector("#aiApiKey");
@@ -523,14 +523,11 @@ function openSettings() {
       setIslandState("error", "Enter a provider API key");
       return;
     }
-    sessionStorageSafe.set("nexus.apiKey", key);
-    input.value = "";
-    input.type = "password";
-    input.placeholder = "API key saved for this browser session";
+    const persisted = sessionStorageSafe.set("nexus.apiKey", key);
     const status = body.querySelector("#settingsConnection");
-    status.textContent = "Saved — test connection";
+    status.textContent = persisted ? "Saved for this tab — test connection" : "Saved in memory — test connection";
     status.className = "connection-pill";
-    setIslandState("success", "API key saved");
+    setIslandState("success", persisted ? "API key saved for this tab" : "API key held until page closes");
   });
   body.querySelector("#clearApiKey").addEventListener("click", () => {
     sessionStorageSafe.remove("nexus.apiKey");
@@ -538,6 +535,9 @@ function openSettings() {
     input.value = "";
     input.type = "password";
     input.placeholder = "Enter provider API key";
+    const status = body.querySelector("#settingsConnection");
+    status.textContent = "Key cleared";
+    status.className = "connection-pill offline";
     setIslandState("success", "API key cleared");
   });
   body.querySelector("#voiceOutputToggle").addEventListener("change", event => {
@@ -548,23 +548,25 @@ function openSettings() {
     status.textContent = "Testing";
     status.className = "connection-pill";
     event.target.disabled = true;
-    const endpoint = body.querySelector("#aiEndpoint").value.trim();
     try {
-      const model = body.querySelector("#aiModel").value.trim() || "gpt-4.1-mini";
+      const typedKey = body.querySelector("#aiApiKey").value.trim();
+      if (typedKey) sessionStorageSafe.set("nexus.apiKey", typedKey);
+      const provider = body.querySelector("#aiProvider").value;
+      const model = body.querySelector("#aiModel").value;
       const key = sessionStorageSafe.get("nexus.apiKey");
       if (!key) throw new Error("Enter and save a provider API key first.");
-      if (key) {
-        await requestAI([{role:"user",content:"Reply with exactly: NEXUS connection successful"}], model, {timeoutMs:30000});
-      }
+      await requestAI([{role:"user",content:"Reply with exactly: NEXUS connection successful"}], model, {timeoutMs:30000});
       status.textContent = "Connected";
       status.className = "connection-pill online";
+      status.title = `${provider === "gemini" ? "Gemini" : "OpenAI"} connected using ${model}.`;
+      status.setAttribute("aria-label", status.title);
       setIslandState("success", "AI connected");
     } catch (error) {
-      status.textContent = "Unavailable";
+      const message = error.name === "AbortError" ? "Connection test timed out." : error.message || "Provider unavailable.";
+      status.textContent = message.length > 42 ? `${message.slice(0,39)}...` : message;
       status.className = "connection-pill offline";
-      status.title = error.message || "AI provider unavailable";
-      status.textContent = error.message?.includes("CORS") ? "Connection blocked" : "Unavailable";
-      status.setAttribute("aria-label", error.message || "AI provider unavailable");
+      status.title = message;
+      status.setAttribute("aria-label", message);
       setIslandState("error", "AI unavailable");
     } finally {
       event.target.disabled = false;
@@ -835,7 +837,8 @@ async function checkAIConnection(status) {
     status.textContent = "AI connected";
   } catch (error) {
     status.className = "connection-pill offline";
-    status.textContent = "Demo mode";
+    const message = error.name === "AbortError" ? "Connection test timed out." : error.message || "No provider connection.";
+    status.textContent = message.length > 36 ? `${message.slice(0,33)}...` : message;
     status.title = error.message || "No server provider is available.";
   }
 }

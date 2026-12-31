@@ -51,4 +51,7 @@ test("JARVIS assistant exposes voice and island controls", () => {
   assert.match(js, /isSending/);
   assert.match(js, /x-goog-api-key/);
   assert.match(js, /GitHub Pages cannot securely run \/api\/chat/);
+  assert.match(js, /const typedKey = body\.querySelector\("#aiApiKey"\)\.value\.trim\(\)/);
+  assert.match(js, /const persisted = sessionStorageSafe\.set\("nexus\.apiKey", key\)/);
+  assert.match(js, /Saved for this tab — test connection/);
 });

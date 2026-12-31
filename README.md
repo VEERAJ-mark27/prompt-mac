@@ -43,11 +43,11 @@ OPENAI_API_KEY=your_server_side_key npm start
 Open `http://127.0.0.1:4174`. Never put the API key in `app.js`, HTML, public environment files,
 or committed configuration.
 
-System Settings also provides a personal session-only API-key option. The key is kept in
-`sessionStorage` and sent directly to OpenAI from the browser, so it is not persisted beyond the
-browser session. This mode exposes the key to browser/network tooling and is less secure than the
-server proxy. Use it only for a personal local prototype, revoke keys after use, and prefer the
-server proxy for any shared or production deployment.
+System Settings provides a personal session-only API-key option. Save keeps the value masked in the
+field and stores it in `sessionStorage`; Test Connection can also test the key directly from the
+field. The key is not persisted beyond the browser session. Direct browser mode is less secure than
+the server proxy and may be blocked by provider/browser policies. Use it only for a personal
+prototype, revoke keys after use, and prefer the server proxy for any shared or production deployment.
 
 GitHub Pages hosts the browser UI only. It cannot execute `server.js` or provide a server-side API
 key. Personal session-only key mode calls OpenAI directly from the browser. For shared or production
