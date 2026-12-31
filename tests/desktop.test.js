@@ -50,4 +50,5 @@ test("JARVIS assistant exposes voice and island controls", () => {
   assert.match(js, /Gemini API/);
   assert.match(js, /isSending/);
   assert.match(js, /x-goog-api-key/);
+  assert.match(js, /GitHub Pages cannot securely run \/api\/chat/);
 });

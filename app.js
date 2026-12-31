@@ -537,7 +537,7 @@ function openSettings() {
     const input = body.querySelector("#aiApiKey");
     input.value = "";
     input.type = "password";
-    input.placeholder = "Enter OpenAI API key";
+    input.placeholder = "Enter provider API key";
     setIslandState("success", "API key cleared");
   });
   body.querySelector("#voiceOutputToggle").addEventListener("change", event => {
@@ -555,14 +555,6 @@ function openSettings() {
       if (!key) throw new Error("Enter and save a provider API key first.");
       if (key) {
         await requestAI([{role:"user",content:"Reply with exactly: NEXUS connection successful"}], model, {timeoutMs:30000});
-      } else {
-        const response = await fetch(endpoint, {
-          method:"POST",
-          headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({messages:[{role:"user",content:"Reply with exactly: NEXUS connection successful"}],model,provider:storage.get("nexus.aiProvider","openai")})
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        await response.json();
       }
       status.textContent = "Connected";
       status.className = "connection-pill online";
@@ -635,7 +627,7 @@ async function requestGemini(messages, model, options = {}) {
       }
     );
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error?.message || `Provider returned ${response.status}`);
+    if (!response.ok) throw new Error(data.error?.message || `Gemini returned HTTP ${response.status}`);
     return data.candidates?.[0]?.content?.parts?.map(part => part.text).filter(Boolean).join("\n")
       || "No response was returned.";
   } finally {
@@ -818,9 +810,18 @@ async function checkAIConnection(status) {
   try {
     const apiKey = sessionStorageSafe.get("nexus.apiKey");
     if (apiKey) {
-      await requestAI([{role:"user",content:"NEXUS connection test"}], storage.get("nexus.aiModel","gpt-4.1-mini"), {timeoutMs:30000});
+      const provider = storage.get("nexus.aiProvider","openai");
+      const model = storage.get("nexus.aiModel", provider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
+      await requestAI([{role:"user",content:"NEXUS connection test"}], model, {timeoutMs:30000});
       status.className = "connection-pill online";
       status.textContent = "Session key connected";
+      return;
+    }
+    const isStaticHost = !["localhost","127.0.0.1","::1"].includes(window.location.hostname);
+    if (isStaticHost || !endpoint) {
+      status.className = "connection-pill offline";
+      status.textContent = "Demo mode";
+      status.title = "Save a provider API key or run the local secure server.";
       return;
     }
     const response = await fetch(endpoint, {
@@ -832,9 +833,10 @@ async function checkAIConnection(status) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     status.className = "connection-pill online";
     status.textContent = "AI connected";
-  } catch {
+  } catch (error) {
     status.className = "connection-pill offline";
     status.textContent = "Demo mode";
+    status.title = error.message || "No server provider is available.";
   }
 }
 
@@ -992,30 +994,34 @@ function openAssistant() {
           : `Live AI request failed: ${error.message}`;
         setIslandState("error", "AI request failed");
       }
-    } else if (endpoint && storage.get("nexus.aiProvider","openai") === "openai") {
+    } else {
+      const isStaticHost = !["localhost","127.0.0.1","::1"].includes(window.location.hostname);
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 30000);
-        const model = storage.get("nexus.aiModel", "gpt-4.1-mini");
-        const response = await fetch(endpoint, {
-          method:"POST",
-          headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({messages:assistantMessages, model, provider:storage.get("nexus.aiProvider","openai")}),
-          signal:controller.signal
-        });
-        clearTimeout(timeout);
-        if (!response.ok) throw new Error(`Provider returned ${response.status}`);
-        const data = await response.json();
-        reply = data.reply || data.message || "The provider returned no message.";
+        if (isStaticHost) {
+          reply = "Demo mode: save a provider API key in System Settings. GitHub Pages cannot securely run /api/chat.";
+          setIslandState("success", "Demo mode");
+        } else {
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 30000);
+          const provider = storage.get("nexus.aiProvider","openai");
+          const model = storage.get("nexus.aiModel", provider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
+          const response = await fetch(endpoint, {
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({messages:assistantMessages, model, provider}),
+            signal:controller.signal
+          });
+          clearTimeout(timeout);
+          if (!response.ok) throw new Error(`Provider returned ${response.status}`);
+          const data = await response.json();
+          reply = data.reply || data.message || "The provider returned no message.";
+        }
       } catch (error) {
         reply = error.name === "AbortError"
           ? "Live AI request timed out. Please try again."
           : `Live AI request failed: ${error.message}`;
         setIslandState("error", "AI request failed");
       }
-    } else {
-      await new Promise(resolve => setTimeout(resolve, 450));
-      reply = "Demo mode: live AI is unavailable because no provider endpoint is configured. Your conversation is saved locally.";
     }
     assistantMessages.push({role:"assistant", content:reply});
     storage.set("nexus.assistant", assistantMessages);
