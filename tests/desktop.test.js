@@ -1,0 +1,35 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+
+test("desktop shell exposes required application surfaces", () => {
+  const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
+  for (const id of ["desktopContextMenu", "launchpad", "controlCenter", "notificationCenter"]) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  for (const app of ["Notes", "Terminal", "NEXUS AI", "System Settings", "Finder"]) {
+    assert.match(html, new RegExp(`data-app="${app}"`));
+  }
+});
+
+test("application logic includes persistence and safe terminal commands", () => {
+  const js = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  assert.match(js, /localStorage/);
+  assert.match(js, /nexus\.files/);
+  assert.match(js, /nexus\.notes/);
+  assert.match(js, /nexus\.assistant/);
+  assert.match(js, /command === "clear"/);
+  for (const command of ["help", "date", "time", "ls", "whoami", "echo", "neofetch"]) {
+    assert.match(js, new RegExp(`case "${command}"`));
+  }
+});
+
+test("window manager provides core window controls", () => {
+  const js = fs.readFileSync(path.join(root, "app.js"), "utf8");
+  for (const behavior of ["createWindow", "startDrag", "startResize", "minimized", "maximized", "focusWindow"]) {
+    assert.match(js, new RegExp(behavior));
+  }
+});

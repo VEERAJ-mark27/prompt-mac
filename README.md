@@ -5,10 +5,21 @@
 This repository includes a static, interactive macOS-inspired desktop preview:
 
 ```console
-python3 -m http.server 4174
+npm start
 ```
 
 Then open `http://localhost:4174`.
+
+Run the smoke tests with:
+
+```console
+npm test
+```
+
+The desktop preview includes persistent Finder files and folders, notes, a simulated terminal,
+wallpaper and appearance settings, notification and control centers, Launchpad, desktop context
+menus, and a demo NEXUS AI assistant. AI integrations stay client-optional and never store API keys;
+configure a secure server-backed provider endpoint in System Settings if live AI is available.
 
 **Turn a fresh Mac into a modern, agent-first development powerhouse with a single command.**
 
