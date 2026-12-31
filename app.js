@@ -450,6 +450,7 @@ function openSettings() {
                placeholder="${sessionStorageSafe.get("nexus.apiKey") ? "API key saved for this browser session" : "Enter provider API key"}"
                aria-label="Provider API key">
              <button class="app-button" id="toggleApiKey" type="button">Show</button>
+             <button class="app-button" id="saveApiKey" type="button">Save</button>
              <button class="app-button" id="clearApiKey" type="button">Clear</button>
            </div>
            <small class="api-key-warning">Session-only personal mode: the key is kept for this browser session and sent directly to the selected provider. Revoke it when sharing the device. A server proxy is safer.</small>
@@ -499,6 +500,9 @@ function openSettings() {
       sessionStorageSafe.set("nexus.apiKey", key);
       event.target.value = "";
       event.target.placeholder = "API key saved for this browser session";
+      const status = body.querySelector("#settingsConnection");
+      status.textContent = "Saved — test connection";
+      status.className = "connection-pill";
       setIslandState("success", "API key saved");
     }
   });
@@ -511,6 +515,22 @@ function openSettings() {
     const showing = input.type === "text";
     input.type = showing ? "password" : "text";
     event.target.textContent = showing ? "Show" : "Hide";
+  });
+  body.querySelector("#saveApiKey").addEventListener("click", () => {
+    const input = body.querySelector("#aiApiKey");
+    const key = input.value.trim();
+    if (!key) {
+      setIslandState("error", "Enter a provider API key");
+      return;
+    }
+    sessionStorageSafe.set("nexus.apiKey", key);
+    input.value = "";
+    input.type = "password";
+    input.placeholder = "API key saved for this browser session";
+    const status = body.querySelector("#settingsConnection");
+    status.textContent = "Saved — test connection";
+    status.className = "connection-pill";
+    setIslandState("success", "API key saved");
   });
   body.querySelector("#clearApiKey").addEventListener("click", () => {
     sessionStorageSafe.remove("nexus.apiKey");
@@ -527,17 +547,19 @@ function openSettings() {
     const status = body.querySelector("#settingsConnection");
     status.textContent = "Testing";
     status.className = "connection-pill";
+    event.target.disabled = true;
     const endpoint = body.querySelector("#aiEndpoint").value.trim();
     try {
       const model = body.querySelector("#aiModel").value.trim() || "gpt-4.1-mini";
       const key = sessionStorageSafe.get("nexus.apiKey");
+      if (!key) throw new Error("Enter and save a provider API key first.");
       if (key) {
         await requestAI([{role:"user",content:"Reply with exactly: NEXUS connection successful"}], model, {timeoutMs:30000});
       } else {
         const response = await fetch(endpoint, {
           method:"POST",
           headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({messages:[{role:"user",content:"Reply with exactly: NEXUS connection successful"}],model})
+          body:JSON.stringify({messages:[{role:"user",content:"Reply with exactly: NEXUS connection successful"}],model,provider:storage.get("nexus.aiProvider","openai")})
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         await response.json();
@@ -549,7 +571,11 @@ function openSettings() {
       status.textContent = "Unavailable";
       status.className = "connection-pill offline";
       status.title = error.message || "AI provider unavailable";
+      status.textContent = error.message?.includes("CORS") ? "Connection blocked" : "Unavailable";
+      status.setAttribute("aria-label", error.message || "AI provider unavailable");
       setIslandState("error", "AI unavailable");
+    } finally {
+      event.target.disabled = false;
     }
   });
   body.querySelector("#resetSettings").addEventListener("click", () => {
@@ -592,10 +618,13 @@ async function requestGemini(messages, model, options = {}) {
   const timeout = options.timeoutMs ? setTimeout(() => controller.abort(), options.timeoutMs) : null;
   try {
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method:"POST",
-        headers:{"Content-Type":"application/json"},
+        headers:{
+          "Content-Type":"application/json",
+          "x-goog-api-key":apiKey
+        },
         body:JSON.stringify({
           contents: messages.map(message => ({
             role: message.role === "assistant" ? "model" : "user",
@@ -797,7 +826,7 @@ async function checkAIConnection(status) {
     const response = await fetch(endpoint, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({messages:[{role:"user",content:"NEXUS connection test"}],model:storage.get("nexus.aiModel","gpt-4.1-mini")})
+      body:JSON.stringify({messages:[{role:"user",content:"NEXUS connection test"}],model:storage.get("nexus.aiModel","gpt-4.1-mini"),provider:storage.get("nexus.aiProvider","openai")})
     });
     if (response.status === 503) throw new Error("No server API key");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -919,11 +948,17 @@ function openAssistant() {
     speakText(last?.content || "No assistant response is available.");
   });
   checkAIConnection(body.querySelector("#connectionStatus"));
+  let isSending = false;
   body.querySelector("#assistantForm").addEventListener("submit", async event => {
     event.preventDefault();
+    if (isSending) return;
     const input = body.querySelector("#assistantInput");
     const text = input.value.trim();
     if (!text) return;
+    isSending = true;
+    const sendButton = body.querySelector("#assistantForm button[type='submit']");
+    sendButton.disabled = true;
+    sendButton.textContent = "Sending";
     input.value = "";
     assistantMessages.push({role:"user", content:text});
     render();
@@ -936,6 +971,9 @@ function openAssistant() {
       storage.set("nexus.assistant", assistantMessages);
       setIslandState("success", toolResult);
       render();
+      isSending = false;
+      sendButton.disabled = false;
+      sendButton.textContent = "Send";
       return;
     }
 
@@ -962,7 +1000,7 @@ function openAssistant() {
         const response = await fetch(endpoint, {
           method:"POST",
           headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({messages:assistantMessages, model}),
+          body:JSON.stringify({messages:assistantMessages, model, provider:storage.get("nexus.aiProvider","openai")}),
           signal:controller.signal
         });
         clearTimeout(timeout);
@@ -984,6 +1022,9 @@ function openAssistant() {
     setIslandState(reply.startsWith("Live AI") ? "error" : "success", "JARVIS ready");
     if (storage.get("nexus.voiceOutput", true)) speakText(reply);
     render();
+    isSending = false;
+    sendButton.disabled = false;
+    sendButton.textContent = "Send";
   });
   body.querySelector("#assistantInput").focus();
 }

@@ -285,7 +285,7 @@ button { color: inherit; }
 .assistant-composer { display:flex; align-items:center; gap:8px; border-top:1px solid rgba(0,0,0,.07); padding:9px 12px; }
 .assistant-composer input { flex:1; }
 .assistant-view { grid-template-rows:auto 1fr 56px; }
-.api-key-row { display:grid; grid-template-columns:minmax(160px,1fr) auto auto; gap:7px; margin-top:8px; }
+.api-key-row { display:grid; grid-template-columns:minmax(160px,1fr) auto auto auto; gap:7px; margin-top:8px; }
 .api-key-row input { width:100%; }
 .api-key-warning { display:block; margin-top:7px; color:#8a5e39; line-height:1.35; }
 .nexus-window.theme-window {}

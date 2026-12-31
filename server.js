@@ -27,20 +27,56 @@ http.createServer((request, response) => {
   const pathname = new URL(request.url, `http://${request.headers.host}`).pathname;
   if (pathname === "/api/chat" && request.method === "POST") {
     readJson(request).then(async payload => {
-      const apiKey = process.env.OPENAI_API_KEY;
+      const provider = payload.provider || "openai";
+      const apiKey = provider === "gemini" ? process.env.GEMINI_API_KEY : process.env.OPENAI_API_KEY;
       if (!apiKey) {
         response.writeHead(503, {"Content-Type":"application/json"});
-        response.end(JSON.stringify({error:"Live AI unavailable",message:"Set OPENAI_API_KEY on the server."}));
+        response.end(JSON.stringify({
+          error:"Live AI unavailable",
+          message:provider === "gemini"
+            ? "Set GEMINI_API_KEY on the server."
+            : "Set OPENAI_API_KEY on the server."
+        }));
         return;
       }
-      const model = payload.model || process.env.OPENAI_MODEL || "gpt-4.1-mini";
+      const model = payload.model || (provider === "gemini"
+        ? process.env.GEMINI_MODEL || "gemini-2.5-flash"
+        : process.env.OPENAI_MODEL || "gpt-4.1-mini");
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 30000);
       try {
         let lastError;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const upstream = await fetch("https://api.openai.com/v1/responses", {
+            let upstream;
+            let reply;
+            if (provider === "gemini") {
+              upstream = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+                {
+                  method:"POST",
+                  headers:{
+                    "x-goog-api-key":apiKey,
+                    "Content-Type":"application/json"
+                  },
+                  body:JSON.stringify({
+                    contents:(payload.messages || []).map(message => ({
+                      role:message.role === "assistant" ? "model" : "user",
+                      parts:[{text:message.content}]
+                    }))
+                  }),
+                  signal:controller.signal
+                }
+              );
+              const data = await upstream.json();
+              if (!upstream.ok) throw new Error(data.error?.message || `Provider returned ${upstream.status}`);
+              reply = data.candidates?.[0]?.content?.parts?.map(part => part.text).filter(Boolean).join("\n")
+                || "No response was returned.";
+              response.writeHead(200, {"Content-Type":"application/json"});
+              response.end(JSON.stringify({reply, model, provider}));
+              return;
+            }
+            upstream = await fetch("https://api.openai.com/v1/responses", {
               method:"POST",
               headers:{
                 "Authorization":`Bearer ${apiKey}`,
@@ -57,7 +93,7 @@ http.createServer((request, response) => {
             });
             const data = await upstream.json();
             if (!upstream.ok) throw new Error(data.error?.message || `Provider returned ${upstream.status}`);
-            const reply = data.output_text || data.output?.map(item => item.content?.map(part => part.text).join("") ).filter(Boolean).join("\n") || "No response was returned.";
+            reply = data.output_text || data.output?.map(item => item.content?.map(part => part.text).join("") ).filter(Boolean).join("\n") || "No response was returned.";
             response.writeHead(200, {"Content-Type":"application/json"});
             response.end(JSON.stringify({reply, model}));
             return;
