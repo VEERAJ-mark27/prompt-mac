@@ -409,7 +409,8 @@ function openSettings() {
   const win = createWindow("System Settings");
   const body = win.querySelector(".nexus-window-body");
   const prefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
-  const aiModel = storage.get("nexus.aiModel", "gpt-4.1-mini");
+  const aiProvider = storage.get("nexus.aiProvider", "openai");
+  const aiModel = storage.get("nexus.aiModel", aiProvider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
   const voiceOutput = storage.get("nexus.voiceOutput", true);
   body.innerHTML = `
     <div class="settings-view">
@@ -439,18 +440,19 @@ function openSettings() {
           <strong style="font-size:12px">AI Provider</strong>
           <div style="display:flex;gap:8px;margin-top:8px">
             <select id="aiProvider" class="settings-input">
-              <option value="openai" selected>OpenAI Responses API</option>
+              <option value="openai" ${aiProvider==="openai"?"selected":""}>OpenAI Responses API</option>
+              <option value="gemini" ${aiProvider==="gemini"?"selected":""}>Gemini API</option>
             </select>
             <input id="aiModel" class="settings-input" value="${escapeHTML(aiModel)}" aria-label="AI model">
           </div>
            <div class="api-key-row">
              <input id="aiApiKey" class="settings-input" type="password" autocomplete="off"
-               placeholder="${sessionStorageSafe.get("nexus.apiKey") ? "API key saved for this browser session" : "Enter OpenAI API key"}"
-               aria-label="OpenAI API key">
+               placeholder="${sessionStorageSafe.get("nexus.apiKey") ? "API key saved for this browser session" : "Enter provider API key"}"
+               aria-label="Provider API key">
              <button class="app-button" id="toggleApiKey" type="button">Show</button>
              <button class="app-button" id="clearApiKey" type="button">Clear</button>
            </div>
-           <small class="api-key-warning">Session-only personal mode: the key is kept in browser memory for this tab/session and sent directly to OpenAI. Revoke it when sharing the device. A server proxy is safer.</small>
+           <small class="api-key-warning">Session-only personal mode: the key is kept for this browser session and sent directly to the selected provider. Revoke it when sharing the device. A server proxy is safer.</small>
           <input id="aiEndpoint" class="settings-input" type="text" style="width:100%;margin-top:8px"
             placeholder="/api/chat"
             value="${escapeHTML(storage.get("nexus.aiEndpoint","/api/chat"))}">
@@ -477,6 +479,17 @@ function openSettings() {
   body.querySelector("#aiEndpoint").addEventListener("change", event => {
     storage.set("nexus.aiEndpoint", event.target.value.trim());
   });
+  body.querySelector("#aiProvider").addEventListener("change", event => {
+    const provider = event.target.value;
+    storage.set("nexus.aiProvider", provider);
+    const modelInput = body.querySelector("#aiModel");
+    if (provider === "gemini") {
+      if (!modelInput.value || modelInput.value.startsWith("gpt-")) modelInput.value = "gemini-2.5-flash";
+    } else if (!modelInput.value || modelInput.value.startsWith("gemini-")) {
+      modelInput.value = "gpt-4.1-mini";
+    }
+    storage.set("nexus.aiModel", modelInput.value);
+  });
   body.querySelector("#aiModel").addEventListener("change", event => {
     storage.set("nexus.aiModel", event.target.value.trim() || "gpt-4.1-mini");
   });
@@ -488,6 +501,10 @@ function openSettings() {
       event.target.placeholder = "API key saved for this browser session";
       setIslandState("success", "API key saved");
     }
+  });
+  body.querySelector("#aiApiKey").addEventListener("input", event => {
+    const key = event.target.value.trim();
+    if (key) sessionStorageSafe.set("nexus.apiKey", key);
   });
   body.querySelector("#toggleApiKey").addEventListener("click", event => {
     const input = body.querySelector("#aiApiKey");
@@ -515,7 +532,7 @@ function openSettings() {
       const model = body.querySelector("#aiModel").value.trim() || "gpt-4.1-mini";
       const key = sessionStorageSafe.get("nexus.apiKey");
       if (key) {
-        await requestOpenAI([{role:"user",content:"Reply with exactly: NEXUS connection successful"}], model, {timeoutMs:30000});
+        await requestAI([{role:"user",content:"Reply with exactly: NEXUS connection successful"}], model, {timeoutMs:30000});
       } else {
         const response = await fetch(endpoint, {
           method:"POST",
@@ -531,6 +548,7 @@ function openSettings() {
     } catch (error) {
       status.textContent = "Unavailable";
       status.className = "connection-pill offline";
+      status.title = error.message || "AI provider unavailable";
       setIslandState("error", "AI unavailable");
     }
   });
@@ -538,6 +556,7 @@ function openSettings() {
     localStorage.removeItem("nexus.settings");
     localStorage.removeItem("nexus.aiEndpoint");
     localStorage.removeItem("nexus.aiModel");
+    localStorage.removeItem("nexus.aiProvider");
     localStorage.removeItem("nexus.voiceOutput");
     sessionStorageSafe.remove("nexus.apiKey");
     applyWallpaper("sunset");
@@ -564,6 +583,42 @@ function applyTheme(theme) {
   const prefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
   prefs.theme = theme;
   storage.set("nexus.settings", prefs);
+}
+
+async function requestGemini(messages, model, options = {}) {
+  const apiKey = sessionStorageSafe.get("nexus.apiKey");
+  if (!apiKey) return null;
+  const controller = options.controller || new AbortController();
+  const timeout = options.timeoutMs ? setTimeout(() => controller.abort(), options.timeoutMs) : null;
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          contents: messages.map(message => ({
+            role: message.role === "assistant" ? "model" : "user",
+            parts: [{text:message.content}]
+          }))
+        }),
+        signal:controller.signal
+      }
+    );
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || `Provider returned ${response.status}`);
+    return data.candidates?.[0]?.content?.parts?.map(part => part.text).filter(Boolean).join("\n")
+      || "No response was returned.";
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+async function requestAI(messages, model, options = {}) {
+  const provider = storage.get("nexus.aiProvider", "openai");
+  return provider === "gemini"
+    ? requestGemini(messages, model, options)
+    : requestOpenAI(messages, model, options);
 }
 
 async function requestOpenAI(messages, model, options = {}) {
@@ -734,7 +789,7 @@ async function checkAIConnection(status) {
   try {
     const apiKey = sessionStorageSafe.get("nexus.apiKey");
     if (apiKey) {
-      await requestOpenAI([{role:"user",content:"NEXUS connection test"}], storage.get("nexus.aiModel","gpt-4.1-mini"), {timeoutMs:30000});
+      await requestAI([{role:"user",content:"NEXUS connection test"}], storage.get("nexus.aiModel","gpt-4.1-mini"), {timeoutMs:30000});
       status.className = "connection-pill online";
       status.textContent = "Session key connected";
       return;
@@ -843,7 +898,11 @@ function openAssistant() {
   }
   render();
   body.querySelector("#newConversation").addEventListener("click", () => {
-    assistantMessages = [{role:"assistant", content:"Live AI is unavailable until a provider is configured. I am running in demo mode."}];
+    const providerName = storage.get("nexus.aiProvider","openai") === "gemini" ? "Gemini" : "OpenAI";
+    const hasKey = Boolean(sessionStorageSafe.get("nexus.apiKey"));
+    assistantMessages = [{role:"assistant", content:hasKey
+      ? `${providerName} is configured for this session.`
+      : "Live AI is unavailable until a provider is configured. I am running in demo mode."}];
     storage.set("nexus.assistant", assistantMessages);
     render();
   });
@@ -886,15 +945,16 @@ function openAssistant() {
     const sessionKey = sessionStorageSafe.get("nexus.apiKey");
     if (sessionKey) {
       try {
-        const model = storage.get("nexus.aiModel", "gpt-4.1-mini");
-        reply = await requestOpenAI(assistantMessages, model, {timeoutMs:30000});
+        const provider = storage.get("nexus.aiProvider", "openai");
+        const model = storage.get("nexus.aiModel", provider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
+        reply = await requestAI(assistantMessages, model, {timeoutMs:30000});
       } catch (error) {
         reply = error.name === "AbortError"
           ? "Live AI request timed out. Please try again."
           : `Live AI request failed: ${error.message}`;
         setIslandState("error", "AI request failed");
       }
-    } else if (endpoint) {
+    } else if (endpoint && storage.get("nexus.aiProvider","openai") === "openai") {
       try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 30000);
