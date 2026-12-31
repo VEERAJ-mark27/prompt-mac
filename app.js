@@ -418,11 +418,8 @@ function openSettings() {
   const body = win.querySelector(".nexus-window-body");
   const prefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
   const aiProvider = storage.get("nexus.aiProvider", "openai");
-  const modelOptions = aiProvider === "gemini"
-    ? ["gemini-2.5-flash","gemini-2.5-pro","gemini-2.0-flash"]
-    : ["gpt-4.1-mini","gpt-4.1","gpt-4o-mini"];
-  const savedModel = storage.get("nexus.aiModel", modelOptions[0]);
-  const aiModel = modelOptions.includes(savedModel) ? savedModel : modelOptions[0];
+  const modelOptions = AI_MODELS[aiProvider] || AI_MODELS.openai;
+  const aiModel = getAIModel(aiProvider);
   const hasSavedApiKey = Boolean(sessionStorageSafe.get("nexus.apiKey"));
   const providerLabel = aiProvider === "gemini" ? "Gemini API key" : "OpenAI API key";
   const voiceOutput = storage.get("nexus.voiceOutput", true);
@@ -500,9 +497,7 @@ function openSettings() {
     const provider = event.target.value;
     storage.set("nexus.aiProvider", provider);
     const modelInput = body.querySelector("#aiModel");
-    const models = provider === "gemini"
-      ? ["gemini-2.5-flash","gemini-2.5-pro","gemini-2.0-flash"]
-      : ["gpt-4.1-mini","gpt-4.1","gpt-4o-mini"];
+    const models = AI_MODELS[provider] || AI_MODELS.openai;
     modelInput.replaceChildren(...models.map(model => new Option(model, model)));
     modelInput.value = models[0];
     storage.set("nexus.aiModel", modelInput.value);
@@ -603,6 +598,20 @@ function applyTheme(theme) {
   const prefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
   prefs.theme = theme;
   storage.set("nexus.settings", prefs);
+}
+
+const AI_MODELS = Object.freeze({
+  openai:["gpt-4.1-mini","gpt-4.1","gpt-4o-mini"],
+  gemini:["gemini-2.5-flash","gemini-2.5-pro","gemini-2.0-flash"]
+});
+
+function getAIModel(provider = storage.get("nexus.aiProvider", "openai")) {
+  const models = AI_MODELS[provider] || AI_MODELS.openai;
+  const savedModel = storage.get("nexus.aiModel", "");
+  if (models.includes(savedModel)) return savedModel;
+  const defaultModel = models[0];
+  storage.set("nexus.aiModel", defaultModel);
+  return defaultModel;
 }
 
 async function requestGemini(messages, model, options = {}) {
@@ -813,7 +822,7 @@ async function checkAIConnection(status) {
     const apiKey = sessionStorageSafe.get("nexus.apiKey");
     if (apiKey) {
       const provider = storage.get("nexus.aiProvider","openai");
-      const model = storage.get("nexus.aiModel", provider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
+      const model = getAIModel(provider);
       await requestAI([{role:"user",content:"NEXUS connection test"}], model, {timeoutMs:30000});
       status.className = "connection-pill online";
       status.textContent = "Session key connected";
@@ -829,7 +838,7 @@ async function checkAIConnection(status) {
     const response = await fetch(endpoint, {
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({messages:[{role:"user",content:"NEXUS connection test"}],model:storage.get("nexus.aiModel","gpt-4.1-mini"),provider:storage.get("nexus.aiProvider","openai")})
+      body:JSON.stringify({messages:[{role:"user",content:"NEXUS connection test"}],model:getAIModel(),provider:storage.get("nexus.aiProvider","openai")})
     });
     if (response.status === 503) throw new Error("No server API key");
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -989,7 +998,7 @@ function openAssistant() {
     if (sessionKey) {
       try {
         const provider = storage.get("nexus.aiProvider", "openai");
-        const model = storage.get("nexus.aiModel", provider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
+        const model = getAIModel(provider);
         reply = await requestAI(assistantMessages, model, {timeoutMs:30000});
       } catch (error) {
         reply = error.name === "AbortError"
@@ -1007,7 +1016,7 @@ function openAssistant() {
           const controller = new AbortController();
           const timeout = setTimeout(() => controller.abort(), 30000);
           const provider = storage.get("nexus.aiProvider","openai");
-          const model = storage.get("nexus.aiModel", provider === "gemini" ? "gemini-2.5-flash" : "gpt-4.1-mini");
+          const model = getAIModel(provider);
           const response = await fetch(endpoint, {
             method:"POST",
             headers:{"Content-Type":"application/json"},
@@ -1094,6 +1103,7 @@ renderLaunchpad();
 updateClock();
 setInterval(updateClock, 1000);
 
+getAIModel(storage.get("nexus.aiProvider", "openai"));
 const savedPrefs = storage.get("nexus.settings", {wallpaper:"sunset",theme:"light"});
 applyWallpaper(savedPrefs.wallpaper);
 applyTheme(savedPrefs.theme);

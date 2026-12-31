@@ -54,4 +54,8 @@ test("JARVIS assistant exposes voice and island controls", () => {
   assert.match(js, /const typedKey = body\.querySelector\("#aiApiKey"\)\.value\.trim\(\)/);
   assert.match(js, /const persisted = sessionStorageSafe\.set\("nexus\.apiKey", key\)/);
   assert.match(js, /Saved for this tab — test connection/);
+  assert.match(js, /const AI_MODELS = Object\.freeze/);
+  assert.match(js, /if \(models\.includes\(savedModel\)\) return savedModel/);
+  assert.match(js, /const defaultModel = models\[0\]/);
+  assert.match(js, /getAIModel\(provider\)/);
 });
